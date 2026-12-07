@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>餐飲業薪資與支援補助精算系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .masked-value {
+      filter: blur(5px);
+      user-select: none;
+      transition: filter 0.2s ease;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-slate-900 text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-amber-500 text-slate-950 font-black flex items-center justify-center shrink-0">
+          薪
+        </div>
+        <div class="truncate">
+          <h1 class="font-bold text-base sm:text-lg tracking-wide truncate">餐飲業薪資與支援補助精算系統</h1>
+          <div class="flex items-center gap-2 text-xs text-slate-300">
+            <span id="syncStatusDot" class="inline-block w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="syncStatusText">本機同步模式（可設定 Firebase 即時多人同步）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+        <button id="cloudConfigBtn" onclick="openCloudModal()"
+          class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          雲端同步設定
+        </button>
+
+        <button id="authToggleBtn" onclick="handleAuthClick()"
+          class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow cursor-pointer flex items-center gap-1.5">
+          <span id="authLockIcon">🔒</span>
+          <span id="authModeLabel">一般打卡模式</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 管理員已解鎖提示列 -->
+  <div id="adminBanner" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+      <div class="flex items-center gap-2 font-medium">
+        <span>🔓 已進入「管理員授權模式」：可編輯夥伴時薪、匯入名單、檢視薪資與匯出報表。</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="openChangePasswordModal()" class="px-2.5 py-1 rounded bg-white hover:bg-amber-100 border border-amber-300 font-medium cursor-pointer">
+          修改管理密碼
+        </button>
+        <button onclick="lockAdminMode()" class="px-2.5 py-1 rounded bg-amber-900 hover:bg-slate-800 text-white font-medium cursor-pointer">
+          鎖定並切回打卡模式
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主內容區 -->
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+
+    <!-- 統計摘要卡片 -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider">本月累積總工時</div>
+        <div id="statTotalHours" class="mt-2 text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">0.00 <span class="text-sm font-normal text-slate-500">hr</span></div>
+        <div id="statRecordCount" class="mt-1 text-xs text-slate-400">共 0 筆出勤紀錄</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider">加班費小計（勞基法分段）</div>
+        <div id="statOvertimePay" class="mt-2 text-2xl sm:text-3xl font-black text-indigo-600 tabular-nums masked-value">$0</div>
+        <div class="mt-1 text-xs text-slate-400">平日/國定/月休加班費（僅管理員可見）</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+        <div class="text-xs font-semibold text-slate-500 uppercase tracking-wider">主系統應發總薪資</div>
+        <div id="statMainSalary" class="mt-2 text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums masked-value">$0</div>
+        <div class="mt-1 text-xs text-slate-400">本薪＋加班費（不含外店支援補助）</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-amber-200 bg-amber-50/40 shadow-sm">
+        <div class="text-xs font-semibold text-amber-700 uppercase tracking-wider">外店支援補助（獨立核算）</div>
+        <div id="statSupportPay" class="mt-2 text-2xl sm:text-3xl font-black text-amber-600 tabular-nums masked-value">$0</div>
+        <div id="statSupportHours" class="mt-1 text-xs text-amber-700/80">支援時數 0.00 hr（避免重複計薪）</div>
+      </div>
+    </section>
+
+    <!-- 左右主工作區 -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左側：打卡輸入（4欄） + 夥伴名單（管理員可編輯/匯入） -->
+      <div class="lg:col-span-4 space-y-6">
+
+        <!-- 每日上下班打卡輸入卡片 -->
+        <section class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="font-bold text-base text-slate-900">⏱️ 每日上下班輸入</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">支援跨夜班</span>
+          </div>
+
+          <form id="punchForm" onsubmit="handleAddPunch(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">選擇夥伴 *</label>
+              <select id="punchStaffSelect" required
+                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">出勤日期 *</label>
+                <input id="punchDate" type="date" required
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">班別性質</label>
+                <select id="punchDayType" onchange="updatePunchPreview()"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                  <option value="normal">一般工作日</option>
+                  <option value="rest_day">月休／休息日加班</option>
+                  <option value="holiday">國定假日（2倍薪）</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">上班時間 *</label>
+                <input id="punchStart" type="time" value="10:00" required onchange="updatePunchPreview()"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">下班時間 *</label>
+                <input id="punchEnd" type="time" value="18:00" required onchange="updatePunchPreview()"
+                  class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="text-xs font-bold text-slate-700">休息／空班扣除（小時）</label>
+                <div class="flex gap-1">
+                  <button type="button" onclick="setBreakHours(0)" class="px-2 py-0.5 text-xs rounded bg-slate-100 hover:bg-slate-200 cursor-pointer">0</button>
+                  <button type="button" onclick="setBreakHours(0.5)" class="px-2 py-0.5 text-xs rounded bg-slate-100 hover:bg-slate-200 cursor-pointer">0.5</button>
+                  <button type="button" onclick="setBreakHours(1)" class="px-2 py-0.5 text-xs rounded bg-slate-100 hover:bg-slate-200 cursor-pointer">1</button>
+                  <button type="button" onclick="setBreakHours(1.5)" class="px-2 py-0.5 text-xs rounded bg-slate-100 hover:bg-slate-200 cursor-pointer">1.5</button>
+                </div>
+              </div>
+              <input id="punchBreak" type="number" step="0.5" min="0" max="12" value="0" onchange="updatePunchPreview()"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+
+            <!-- 外店支援補助開關 -->
+            <div class="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2.5">
+              <label class="flex items-center justify-between cursor-pointer select-none">
+                <span class="text-xs font-bold text-amber-900">🏪 登記「外店支援補助」（獨立核算）</span>
+                <input id="punchSupportEnabled" type="checkbox" onchange="toggleSupportFields()"
+                  class="w-4 h-4 accent-amber-600 rounded cursor-pointer" />
+              </label>
+
+              <div id="punchSupportFields" class="hidden grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label class="block text-[11px] font-semibold text-amber-900 mb-0.5">支援分店名稱</label>
+                  <input id="punchSupportBranch" type="text" placeholder="例：竹北二店"
+                    class="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-amber-900 mb-0.5">補助倍率</label>
+                  <input id="punchSupportRate" type="number" step="0.05" min="0.05" max="2" value="0.2"
+                    class="w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">備註（選填）</label>
+              <input id="punchNote" type="text" placeholder="例：晚餐尖峰支援、代班"
+                class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+
+            <!-- 即時工時預覽 -->
+            <div id="punchPreviewBox" class="rounded-xl bg-slate-900 text-white p-3 text-xs flex items-center justify-between">
+              <span class="text-slate-300">預估淨工時：</span>
+              <span id="punchPreviewHours" class="font-bold text-amber-400 text-sm tabular-nums">8.00 小時</span>
+            </div>
+
+            <div class="flex gap-2">
+              <button type="submit"
+                class="flex-1 py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition cursor-pointer shadow-sm">
+                ＋ 新增打卡紀錄
+              </button>
+              <button type="button" onclick="openBatchPunchModal()"
+                class="py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition cursor-pointer border border-slate-200">
+                批次貼上
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <!-- 門市夥伴名單卡片 -->
+        <section class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between mb-3 gap-2">
+            <div>
+              <h2 class="font-bold text-base text-slate-900">👥 門市夥伴名單</h2>
+              <p class="text-xs text-slate-500">本薪時薪與加班費時薪可分開設定</p>
+            </div>
+            <div id="adminStaffActions" class="hidden flex items-center gap-1.5">
+              <button onclick="openImportModal()"
+                class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer transition">
+                批次匯入
+              </button>
+              <button onclick="openStaffModal()"
+                class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer transition">
+                ＋ 新增
+              </button>
+            </div>
+          </div>
+
+          <div id="staffListContainer" class="space-y-2.5 max-h-[420px] overflow-y-auto pr-1"></div>
+        </section>
+      </div>
+
+      <!-- 右側：薪資明細表（8欄） + 外店支援補助獨立核算專區 -->
+      <div class="lg:col-span-8 space-y-6">
+
+        <!-- 篩選與匯出工具列 -->
+        <section class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div class="flex items-center gap-2">
+              <button id="tabSummaryBtn" onclick="switchViewTab('summary')"
+                class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white cursor-pointer transition">
+                人員薪資彙總
+              </button>
+              <button id="tabLogsBtn" onclick="switchViewTab('logs')"
+                class="px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition">
+                逐日打卡明細
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <input id="filterMonth" type="month" onchange="renderAll()"
+                class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500" />
+
+              <select id="filterStaff" onchange="renderAll()"
+                class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-amber-500">
+                <option value="ALL">全部夥伴</option>
+              </select>
+
+              <button id="exportMainCsvBtn" onclick="exportMainSalaryCSV()"
+                class="hidden px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer transition">
+                匯出主薪資 CSV
+              </button>
+            </div>
+          </div>
+
+          <!-- 視圖 1：人員薪資彙總表 -->
+          <div id="summaryView" class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/80">
+                  <th class="py-3 px-3 font-bold">夥伴姓名</th>
+                  <th class="py-3 px-3 font-bold text-right">本薪時薪</th>
+                  <th class="py-3 px-3 font-bold text-right">加班時薪</th>
+                  <th class="py-3 px-3 font-bold text-right">總工時</th>
+                  <th class="py-3 px-3 font-bold text-right">加班費</th>
+                  <th class="py-3 px-3 font-bold text-right">應發總薪資</th>
+                  <th class="py-3 px-3 font-bold text-right text-amber-700">外店支援補助<br><span class="text-[10px] font-normal">(獨立拉出)</span></th>
+                </tr>
+              </thead>
+              <tbody id="summaryTableBody" class="divide-y divide-slate-100 text-sm tabular-nums"></tbody>
+            </table>
+          </div>
+
+          <!-- 視圖 2：逐日打卡明細表 -->
+          <div id="logsView" class="hidden overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/80">
+                  <th class="py-3 px-2.5 font-bold">日期</th>
+                  <th class="py-3 px-2.5 font-bold">夥伴</th>
+                  <th class="py-3 px-2.5 font-bold">時段 / 扣休</th>
+                  <th class="py-3 px-2.5 font-bold">性質</th>
+                  <th class="py-3 px-2.5 font-bold text-right">淨工時</th>
+                  <th class="py-3 px-2.5 font-bold text-right">當日加班費</th>
+                  <th class="py-3 px-2.5 font-bold text-right">當日應發</th>
+                  <th class="py-3 px-2.5 font-bold text-right text-amber-700">支援補助</th>
+                  <th class="py-3 px-2.5 font-bold text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="logsTableBody" class="divide-y divide-slate-100 text-xs sm:text-sm tabular-nums"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- 外店支援補助獨立核算專區 -->
+        <section class="bg-white rounded-2xl p-4 sm:p-5 border-2 border-amber-300/80 shadow-sm">
+          <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div>
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold mb-1.5">
+                獨立核算模組 · 避免與原有算薪系統重複計算
+              </div>
+              <h2 class="font-bold text-base sm:text-lg text-slate-900">🏪 外店支援補助獨立申報清單</h2>
+              <p class="text-xs text-slate-500 mt-0.5">
+                計算公式：<span class="font-semibold text-slate-700">本薪時薪 × 支援時數 × 補助倍率（預設 0.2x）</span>。此金額獨立列出，不納入上方「主系統應發總薪資」。
+              </p>
+            </div>
+
+            <button id="exportSupportCsvBtn" onclick="exportSupportCSV()"
+              class="hidden px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer transition shadow-sm">
+              匯出外店支援補助 CSV
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-amber-200 text-xs text-amber-900 bg-amber-50/80">
+                  <th class="py-2.5 px-3 font-bold">日期</th>
+                  <th class="py-2.5 px-3 font-bold">支援夥伴</th>
+                  <th class="py-2.5 px-3 font-bold">支援分店</th>
+                  <th class="py-2.5 px-3 font-bold text-right">本薪時薪</th>
+                  <th class="py-2.5 px-3 font-bold text-right">支援時數</th>
+                  <th class="py-2.5 px-3 font-bold text-right">倍率</th>
+                  <th class="py-2.5 px-3 font-bold text-right">支援補助金額</th>
+                </tr>
+              </thead>
+              <tbody id="supportTableBody" class="divide-y divide-amber-100 text-xs sm:text-sm tabular-nums"></tbody>
+            </table>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+  <!-- 彈窗 1：管理員密碼驗證 -->
+  <div id="authModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-900">🔐 管理員身分驗證</h3>
+        <button onclick="closeModal('authModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500">請輸入管理員密碼以解鎖時薪設定、名單匯入與薪資明細查看（預設密碼：<code class="bg-slate-100 px-1.5 py-0.5 rounded font-bold">8888</code>）。</p>
+      <form onsubmit="verifyAdminPassword(event)" class="space-y-3">
+        <input id="adminPasswordInput" type="password" required placeholder="輸入管理員密碼"
+          class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        <p id="authErrorMsg" class="text-xs text-rose-600 font-medium hidden">密碼錯誤，請重新輸入。</p>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('authModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">解鎖進入</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈窗 2：修改管理員密碼 -->
+  <div id="changePasswordModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-900">🔑 修改管理員密碼</h3>
+        <button onclick="closeModal('changePasswordModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form onsubmit="saveNewAdminPassword(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">新密碼（至少 4 碼）</label>
+          <input id="newAdminPasswordInput" type="password" minlength="4" required
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('changePasswordModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">儲存密碼</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈窗 3：新增／編輯單一夥伴 -->
+  <div id="staffModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="staffModalTitle" class="font-bold text-lg text-slate-900">新增夥伴</h3>
+        <button onclick="closeModal('staffModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <form onsubmit="saveStaffMember(event)" class="space-y-3.5">
+        <input id="editStaffId" type="hidden" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">姓名 *</label>
+            <input id="staffName" type="text" required placeholder="例：林小美"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">職務／組別</label>
+            <input id="staffRole" type="text" placeholder="例：外場 PT / 內場"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">本薪時薪（$） *</label>
+            <input id="staffBaseRate" type="number" step="1" min="0" required value="200"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">加班費時薪（$） *</label>
+            <input id="staffOtRate" type="number" step="1" min="0" required value="200"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500">
+          提示：若本薪時薪為 $250 但加班費時薪為 $240，請分別填入 250 與 240；外店支援補助會依「本薪時薪 × 支援時數 × 倍率」計算。
+        </p>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('staffModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">儲存夥伴</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈窗 4：員工夥伴名單批次匯入 -->
+  <div id="importStaffModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-lg text-slate-900">📥 員工夥伴名單批次匯入</h3>
+          <p class="text-xs text-slate-500">支援上傳 CSV 檔案或直接貼上文字，匯入前可先預覽確認</p>
+        </div>
+        <button onclick="closeModal('importStaffModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+
+      <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-slate-800">支援欄位格式（每行一位夥伴）：</span>
+          <button type="button" onclick="downloadStaffTemplateCSV()"
+            class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 font-bold text-slate-700 cursor-pointer">
+            下載匯入範本.csv
+          </button>
+        </div>
+        <p class="text-slate-600 font-mono bg-white p-2 rounded border border-slate-200">
+          姓名, 本薪時薪, 加班費時薪, 職務<br/>
+          林小美, 250, 240, 外場 PT<br/>
+          陳大明, 210, 210, 內場 PT
+        </p>
+        <p class="text-slate-500">※ 若只填「姓名, 本薪時薪」，加班費時薪會自動帶入與本薪時薪相同；若第三欄填「正職」，系統也會自動辨識並保留姓名、本薪時薪與加班費時薪。</p>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">選擇 CSV 檔案（選填）</label>
+          <input id="staffCsvFileInput" type="file" accept=".csv,.txt" onchange="handleStaffCsvFile(event)"
+            class="text-xs text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-900 file:text-white hover:file:bg-slate-800 cursor-pointer" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">匯入模式</label>
+          <select id="importModeSelect" onchange="parseAndPreviewImport()"
+            class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold">
+            <option value="merge">合併更新（依姓名比對，新增或更新時薪）</option>
+            <option value="replace">覆蓋現有名單（清空舊名單後匯入）</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-bold text-slate-700 mb-1">或直接在此貼上名單內容</label>
+        <textarea id="importRawText" rows="5" oninput="parseAndPreviewImport()"
+          placeholder="林小美, 250, 240, 外場 PT&#10;陳大明, 220, 210, 內場 PT"
+          class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+      </div>
+
+      <!-- 匯入預覽區 -->
+      <div class="border border-slate-200 rounded-xl p-3 bg-slate-50/60">
+        <div class="flex items-center justify-between text-xs mb-2">
+          <span class="font-bold text-slate-800">預覽解析結果</span>
+          <span id="importPreviewSummary" class="text-emerald-700 font-bold">共 0 筆有效資料</span>
+        </div>
+        <div class="max-h-40 overflow-y-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="text-slate-500 border-b border-slate-200">
+                <th class="py-1.5 px-2">姓名</th>
+                <th class="py-1.5 px-2 text-right">本薪時薪</th>
+                <th class="py-1.5 px-2 text-right">加班費時薪</th>
+                <th class="py-1.5 px-2">職務</th>
+              </tr>
+            </thead>
+            <tbody id="importPreviewBody" class="divide-y divide-slate-100 tabular-nums"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" onclick="closeModal('importStaffModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+        <button type="button" onclick="confirmImportStaff()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer">確認匯入名單</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 5：批次貼上多日打卡 -->
+  <div id="batchPunchModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-900">📋 批次貼上多日打卡紀錄</h3>
+        <button onclick="closeModal('batchPunchModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500">
+        每行一筆，格式：<code class="bg-slate-100 px-1 rounded">夥伴姓名, 日期(YYYY-MM-DD), 上班(HH:MM), 下班(HH:MM), 扣休時數, 性質(normal/rest_day/holiday), 支援分店(選填)</code>
+      </p>
+      <textarea id="batchPunchText" rows="6"
+        placeholder="林小美, 2026-12-01, 11:00, 19:30, 0.5, normal, &#10;陳大明, 2026-12-02, 17:00, 23:00, 0, rest_day, 竹北二店"
+        class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('batchPunchModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+        <button type="button" onclick="confirmBatchPunch()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">批次匯入打卡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 彈窗 6：Firebase 雲端同步設定 -->
+  <div id="cloudModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-lg text-slate-900">☁️ Firebase 多人即時同步設定</h3>
+        <button onclick="closeModal('cloudModal')" class="text-slate-400 hover:text-slate-600 text-xl leading-none cursor-pointer">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 leading-relaxed">
+        貼上您的 Firebase Web SDK 設定物件（JSON 格式），即可啟用多人跨裝置即時同步。若未設定，系統會自動保存在目前瀏覽器的 LocalStorage。
+      </p>
+      <textarea id="firebaseConfigInput" rows="7"
+        placeholder='{\n  "apiKey": "...",\n  "authDomain": "...",\n  "projectId": "...",\n  "storageBucket": "...",\n  "messagingSenderId": "...",\n  "appId": "..."\n}'
+        class="w-full rounded-xl border border-slate-300 p-3 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
+      <div class="flex justify-between items-center pt-1">
+        <button type="button" onclick="clearFirebaseConfig()" class="px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-50 text-xs font-bold cursor-pointer">清除雲端設定</button>
+        <div class="flex gap-2">
+          <button type="button" onclick="closeModal('cloudModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+          <button type="button" onclick="saveFirebaseConfig()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer">連線並同步</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 系統訊息提示彈窗（取代原生 alert） -->
+  <div id="infoModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <h3 id="infoModalTitle" class="font-bold text-lg text-slate-900">系統提示</h3>
+      <p id="infoModalMessage" class="text-sm text-slate-600 leading-relaxed"></p>
+      <div class="flex justify-end">
+        <button type="button" onclick="closeModal('infoModal')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 刪除確認彈窗（取代原生 confirm） -->
+  <div id="confirmDialogModal" class="fixed inset-0 bg-slate-950/60 hidden items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <h3 id="confirmDialogTitle" class="font-bold text-lg text-slate-900">確認操作</h3>
+      <p id="confirmDialogMessage" class="text-sm text-slate-600 leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button type="button" onclick="closeModal('confirmDialogModal')" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer">取消</button>
+        <button type="button" id="confirmDialogOkBtn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">確定執行</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 狀態管理與初始資料
+    // =========================================================================
+    const STORAGE_KEYS = {
+      STAFF: 'resto_salary_staff_v1',
+      LOGS: 'resto_salary_logs_v1',
+      ADMIN_PWD: 'resto_salary_admin_pwd_v1',
+      FIREBASE_CFG: 'resto_salary_firebase_cfg_v1'
+    };
+
+    const DEFAULT_STAFF = [
+      { id: 's1', name: '林小美', role: '外場 PT', baseRate: 250, otRate: 240 },
+      { id: 's2', name: '陳大明', role: '內場 PT', baseRate: 210, otRate: 210 }
+    ];
+
+    let state = {
+      isAdmin: false,
+      activeTab: 'summary',
+      staff: [],
+      logs: [],
+      parsedImportList: []
+    };
+
+    let firestoreDb = null;
+    let unsubscribeStaff = null;
+    let unsubscribeLogs = null;
+
+    function showInfoModal(message, title = '系統提示') {
+      document.getElementById('infoModalTitle').textContent = title;
+      document.getElementById('infoModalMessage').textContent = message;
+      openModal('infoModal');
+    }
+
+    function showConfirmModal(message, onOk, title = '確認操作') {
+      document.getElementById('confirmDialogTitle').textContent = title;
+      document.getElementById('confirmDialogMessage').textContent = message;
+      const okBtn = document.getElementById('confirmDialogOkBtn');
+      okBtn.onclick = () => {
+        closeModal('confirmDialogModal');
+        if (typeof onOk === 'function') onOk();
+      };
+      openModal('confirmDialogModal');
+    }
+
+    function getAdminPassword() {
+      try {
+        return localStorage.getItem(STORAGE_KEYS.ADMIN_PWD) || '8888';
+      } catch {
+        return '8888';
+      }
+    }
+
+    function safeStorageGet(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch {
+        return null;
+      }
+    }
+
+    function safeStorageSet(key, val) {
+      try {
+        localStorage.setItem(key, val);
+      } catch (err) {
+        console.warn('LocalStorage 寫入受限:', err);
+      }
+    }
+
+    function safeStorageRemove(key) {
+      try {
+        localStorage.removeItem(key);
+      } catch (err) {
+        console.warn('LocalStorage 移除受限:', err);
+      }
+    }
+
+    function initApp() {
+      const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+
+      document.getElementById('filterMonth').value = `${yyyy}-${mm}`;
+      document.getElementById('punchDate').value = `${yyyy}-${mm}-${dd}`;
+
+      const savedStaff = safeStorageGet(STORAGE_KEYS.STAFF);
+      const savedLogs = safeStorageGet(STORAGE_KEYS.LOGS);
+
+      state.staff = savedStaff ? JSON.parse(savedStaff) : [...DEFAULT_STAFF];
+      state.logs = savedLogs ? JSON.parse(savedLogs) : [];
+
+      if (!savedStaff) {
+        safeStorageSet(STORAGE_KEYS.STAFF, JSON.stringify(state.staff));
+      }
+
+      updatePunchPreview();
+      tryInitFirebase();
+      renderAll();
+    }
+
+    // =========================================================================
+    // Firebase 雲端即時同步（選用）
+    // =========================================================================
+    function tryInitFirebase() {
+      const rawCfg = safeStorageGet(STORAGE_KEYS.FIREBASE_CFG);
+      if (!rawCfg) {
+        setSyncStatus(false, '本機同步模式（可設定 Firebase 即時多人同步）');
+        return;
+      }
+
+      try {
+        const cfg = JSON.parse(rawCfg);
+        if (!firebase.apps.length) {
+          firebase.initializeApp(cfg);
+        }
+        firestoreDb = firebase.firestore();
+        setSyncStatus(true, 'Firebase 即時多人同步中');
+
+        if (unsubscribeStaff) unsubscribeStaff();
+        if (unsubscribeLogs) unsubscribeLogs();
+
+        unsubscribeStaff = firestoreDb.collection('resto_salary_system').doc('staff').onSnapshot((doc) => {
+          if (doc.exists && Array.isArray(doc.data().list)) {
+            state.staff = doc.data().list;
+            safeStorageSet(STORAGE_KEYS.STAFF, JSON.stringify(state.staff));
+            renderAll();
+          }
+        });
+
+        unsubscribeLogs = firestoreDb.collection('resto_salary_system').doc('logs').onSnapshot((doc) => {
+          if (doc.exists && Array.isArray(doc.data().list)) {
+            state.logs = doc.data().list;
+            safeStorageSet(STORAGE_KEYS.LOGS, JSON.stringify(state.logs));
+            renderAll();
+          }
+        });
+      } catch (err) {
+        console.error(err);
+        setSyncStatus(false, 'Firebase 設定異常，已退回本機模式');
+      }
+    }
+
+    function setSyncStatus(isOnline, text) {
+      const dot = document.getElementById('syncStatusDot');
+      const label = document.getElementById('syncStatusText');
+      dot.className = `inline-block w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-400'}`;
+      label.textContent = text;
+    }
+
+    function persistStaff() {
+      safeStorageSet(STORAGE_KEYS.STAFF, JSON.stringify(state.staff));
+      if (firestoreDb) {
+        firestoreDb.collection('resto_salary_system').doc('staff').set({
+          list: state.staff,
+          updatedAt: Date.now()
+        }).catch(console.error);
+      }
+    }
+
+    function persistLogs() {
+      safeStorageSet(STORAGE_KEYS.LOGS, JSON.stringify(state.logs));
+      if (firestoreDb) {
+        firestoreDb.collection('resto_salary_system').doc('logs').set({
+          list: state.logs,
+          updatedAt: Date.now()
+        }).catch(console.error);
+      }
+    }
+
+    function openCloudModal() {
+      document.getElementById('firebaseConfigInput').value = safeStorageGet(STORAGE_KEYS.FIREBASE_CFG) || '';
+      openModal('cloudModal');
+    }
+
+    function saveFirebaseConfig() {
+      const raw = document.getElementById('firebaseConfigInput').value.trim();
+      try {
+        JSON.parse(raw);
+        safeStorageSet(STORAGE_KEYS.FIREBASE_CFG, raw);
+        closeModal('cloudModal');
+        tryInitFirebase();
+        persistStaff();
+        persistLogs();
+      } catch {
+        showInfoModal('請輸入合法的 JSON 格式設定物件。', '格式錯誤');
+      }
+    }
+
+    function clearFirebaseConfig() {
+      safeStorageRemove(STORAGE_KEYS.FIREBASE_CFG);
+      firestoreDb = null;
+      if (unsubscribeStaff) unsubscribeStaff();
+      if (unsubscribeLogs) unsubscribeLogs();
+      closeModal('cloudModal');
+      setSyncStatus(false, '本機同步模式（可設定 Firebase 即時多人同步）');
+    }
+
+    // =========================================================================
+    // 管理員權限控制
+    // =========================================================================
+    function handleAuthClick() {
+      if (state.isAdmin) {
+        lockAdminMode();
+      } else {
+        document.getElementById('adminPasswordInput').value = '';
+        document.getElementById('authErrorMsg').classList.add('hidden');
+        openModal('authModal');
+      }
+    }
+
+    function verifyAdminPassword(e) {
+      e.preventDefault();
+      const input = document.getElementById('adminPasswordInput').value;
+      if (input === getAdminPassword()) {
+        state.isAdmin = true;
+        closeModal('authModal');
+        applyAdminUI();
+        renderAll();
+      } else {
+        document.getElementById('authErrorMsg').classList.remove('hidden');
+      }
+    }
+
+    function lockAdminMode() {
+      state.isAdmin = false;
+      applyAdminUI();
+      renderAll();
+    }
+
+    function openChangePasswordModal() {
+      document.getElementById('newAdminPasswordInput').value = '';
+      openModal('changePasswordModal');
+    }
+
+    function saveNewAdminPassword(e) {
+      e.preventDefault();
+      const pwd = document.getElementById('newAdminPasswordInput').value.trim();
+      if (pwd.length < 4) return;
+      safeStorageSet(STORAGE_KEYS.ADMIN_PWD, pwd);
+      closeModal('changePasswordModal');
+      showInfoModal('管理員密碼已更新。', '密碼修改成功');
+    }
+
+    function applyAdminUI() {
+      const banner = document.getElementById('adminBanner');
+      const authBtn = document.getElementById('authToggleBtn');
+      const authIcon = document.getElementById('authLockIcon');
+      const authLabel = document.getElementById('authModeLabel');
+      const staffActions = document.getElementById('adminStaffActions');
+      const exportMainBtn = document.getElementById('exportMainCsvBtn');
+      const exportSupportBtn = document.getElementById('exportSupportCsvBtn');
+
+      const maskedEls = [
+        document.getElementById('statOvertimePay'),
+        document.getElementById('statMainSalary'),
+        document.getElementById('statSupportPay')
+      ];
+
+      if (state.isAdmin) {
+        banner.classList.remove('hidden');
+        authBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-emerald-400 hover:bg-emerald-300 text-slate-950 transition shadow cursor-pointer flex items-center gap-1.5';
+        authIcon.textContent = '🔓';
+        authLabel.textContent = '管理員模式';
+        staffActions.classList.remove('hidden');
+        exportMainBtn.classList.remove('hidden');
+        exportSupportBtn.classList.remove('hidden');
+        maskedEls.forEach(el => el.classList.remove('masked-value'));
+      } else {
+        banner.classList.add('hidden');
+        authBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition shadow cursor-pointer flex items-center gap-1.5';
+        authIcon.textContent = '🔒';
+        authLabel.textContent = '一般打卡模式';
+        staffActions.classList.add('hidden');
+        exportMainBtn.classList.add('hidden');
+        exportSupportBtn.classList.add('hidden');
+        maskedEls.forEach(el => el.classList.add('masked-value'));
+      }
+    }
+
+    // =========================================================================
+    // 勞基法工時與薪資精算核心
+    // =========================================================================
+    function calcNetHours(startStr, endStr, breakHours) {
+      const [sh, sm] = startStr.split(':').map(Number);
+      const [eh, em] = endStr.split(':').map(Number);
+      let startMins = sh * 60 + sm;
+      let endMins = eh * 60 + em;
+      if (endMins <= startMins) {
+        endMins += 24 * 60;
+      }
+      const rawHours = (endMins - startMins) / 60;
+      return Math.max(0, Number((rawHours - (Number(breakHours) || 0)).toFixed(2)));
+    }
+
+    function calculateEntryAmounts(log, staffMember) {
+      const baseRate = Number(staffMember?.baseRate || 0);
+      const otRate = Number(staffMember?.otRate || 0);
+      const hours = Number(log.hours || 0);
+      const dayType = log.dayType || 'normal';
+
+      let basePay = 0;
+      let overtimePay = 0;
+
+      if (dayType === 'normal') {
+        const normalH = Math.min(hours, 8);
+        const ot1H = Math.max(0, Math.min(hours - 8, 2));
+        const ot2H = Math.max(0, hours - 10);
+
+        basePay = normalH * baseRate;
+        overtimePay = (ot1H * otRate * 1.34) + (ot2H * otRate * 1.67);
+      } else if (dayType === 'rest_day') {
+        const r1H = Math.min(hours, 2);
+        const r2H = Math.max(0, Math.min(hours - 2, 6));
+        const r3H = Math.max(0, hours - 8);
+
+        basePay = 0;
+        overtimePay = (r1H * otRate * 1.34) + (r2H * otRate * 1.67) + (r3H * otRate * 2.67);
+      } else if (dayType === 'holiday') {
+        const hNormal = Math.min(hours, 8);
+        const hOt1 = Math.max(0, Math.min(hours - 8, 2));
+        const hOt2 = Math.max(0, hours - 10);
+
+        basePay = hNormal * baseRate;
+        overtimePay = (hNormal * otRate * 1.0) + (hOt1 * otRate * 1.34) + (hOt2 * otRate * 1.67);
+      }
+
+      const mainTotalPay = basePay + overtimePay;
+
+      let supportPay = 0;
+      if (log.supportEnabled) {
+        const supportRate = Number(log.supportRate ?? 0.2);
+        supportPay = hours * baseRate * supportRate;
+      }
+
+      return {
+        hours,
+        basePay: Math.round(basePay),
+        overtimePay: Math.round(overtimePay),
+        mainTotalPay: Math.round(mainTotalPay),
+        supportPay: Math.round(supportPay)
+      };
+    }
+
+    // =========================================================================
+    // 打卡操作
+    // =========================================================================
+    function setBreakHours(val) {
+      document.getElementById('punchBreak').value = val;
+      updatePunchPreview();
+    }
+
+    function toggleSupportFields() {
+      const checked = document.getElementById('punchSupportEnabled').checked;
+      const fields = document.getElementById('punchSupportFields');
+      if (checked) {
+        fields.classList.remove('hidden');
+      } else {
+        fields.classList.add('hidden');
+      }
+    }
+
+    function updatePunchPreview() {
+      const start = document.getElementById('punchStart').value;
+      const end = document.getElementById('punchEnd').value;
+      const brk = document.getElementById('punchBreak').value;
+      if (!start || !end) return;
+      const net = calcNetHours(start, end, brk);
+      document.getElementById('punchPreviewHours').textContent = `${net.toFixed(2)} 小時`;
+    }
+
+    function handleAddPunch(e) {
+      e.preventDefault();
+      const staffId = document.getElementById('punchStaffSelect').value;
+      if (!staffId) {
+        showInfoModal('請先建立或選擇一位夥伴。', '無法新增打卡');
+        return;
+      }
+
+      const date = document.getElementById('punchDate').value;
+      const dayType = document.getElementById('punchDayType').value;
+      const start = document.getElementById('punchStart').value;
+      const end = document.getElementById('punchEnd').value;
+      const breakHours = Number(document.getElementById('punchBreak').value || 0);
+      const hours = calcNetHours(start, end, breakHours);
+
+      if (hours <= 0) {
+        showInfoModal('扣除休息時間後的淨工時必須大於 0 小時。', '工時無效');
+        return;
+      }
+
+      const supportEnabled = document.getElementById('punchSupportEnabled').checked;
+      const supportBranch = document.getElementById('punchSupportBranch').value.trim() || '其他分店';
+      const supportRate = Number(document.getElementById('punchSupportRate').value || 0.2);
+      const note = document.getElementById('punchNote').value.trim();
+
+      state.logs.unshift({
+        id: 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        staffId,
+        date,
+        dayType,
+        start,
+        end,
+        breakHours,
+        hours,
+        supportEnabled,
+        supportBranch,
+        supportRate,
+        note
+      });
+
+      document.getElementById('punchNote').value = '';
+      persistLogs();
+      renderAll();
+    }
+
+    function deleteLog(logId) {
+      showConfirmModal('確定要刪除這筆打卡紀錄嗎？', () => {
+        state.logs = state.logs.filter(item => item.id !== logId);
+        persistLogs();
+        renderAll();
+      }, '刪除打卡紀錄');
+    }
+
+    function openBatchPunchModal() {
+      document.getElementById('batchPunchText').value = '';
+      openModal('batchPunchModal');
+    }
+
+    function confirmBatchPunch() {
+      const raw = document.getElementById('batchPunchText').value.trim();
+      if (!raw) return;
+
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let added = 0;
+
+      lines.forEach((line, idx) => {
+        const parts = line.split(',').map(p => p.trim());
+        if (parts.length < 4) return;
+        const [name, date, start, end, brkRaw, typeRaw, branchRaw] = parts;
+        const member = state.staff.find(s => s.name === name);
+        if (!member) return;
+
+        const brk = Number(brkRaw || 0);
+        const hours = calcNetHours(start, end, brk);
+        if (hours <= 0) return;
+
+        const dayType = ['normal', 'rest_day', 'holiday'].includes(typeRaw) ? typeRaw : 'normal';
+        const supportEnabled = Boolean(branchRaw);
+
+        state.logs.unshift({
+          id: 'log_batch_' + Date.now() + '_' + idx,
+          staffId: member.id,
+          date,
+          dayType,
+          start,
+          end,
+          breakHours: brk,
+          hours,
+          supportEnabled,
+          supportBranch: branchRaw || '其他分店',
+          supportRate: 0.2,
+          note: '批次匯入'
+        });
+        added++;
+      });
+
+      closeModal('batchPunchModal');
+      persistLogs();
+      renderAll();
+      showInfoModal(`已成功匯入 ${added} 筆打卡紀錄。`, '批次匯入完成');
+    }
+
+    // =========================================================================
+    // 夥伴管理與批次匯入
+    // =========================================================================
+    function openStaffModal(staffId = null) {
+      if (!state.isAdmin) return;
+      if (staffId) {
+        const member = state.staff.find(s => s.id === staffId);
+        if (!member) return;
+        document.getElementById('staffModalTitle').textContent = '編輯夥伴時薪';
+        document.getElementById('editStaffId').value = member.id;
+        document.getElementById('staffName').value = member.name;
+        document.getElementById('staffRole').value = member.role || '';
+        document.getElementById('staffBaseRate').value = member.baseRate;
+        document.getElementById('staffOtRate').value = member.otRate;
+      } else {
+        document.getElementById('staffModalTitle').textContent = '新增夥伴';
+        document.getElementById('editStaffId').value = '';
+        document.getElementById('staffName').value = '';
+        document.getElementById('staffRole').value = 'PT';
+        document.getElementById('staffBaseRate').value = 200;
+        document.getElementById('staffOtRate').value = 200;
+      }
+      openModal('staffModal');
+    }
+
+    function saveStaffMember(e) {
+      e.preventDefault();
+      if (!state.isAdmin) return;
+
+      const id = document.getElementById('editStaffId').value;
+      const name = document.getElementById('staffName').value.trim();
+      const role = document.getElementById('staffRole').value.trim() || 'PT';
+      const baseRate = Number(document.getElementById('staffBaseRate').value || 0);
+      const otRate = Number(document.getElementById('staffOtRate').value || 0);
+
+      if (!name) return;
+
+      if (id) {
+        state.staff = state.staff.map(s => s.id === id ? { ...s, name, role, baseRate, otRate } : s);
+      } else {
+        state.staff.push({
+          id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+          name,
+          role,
+          baseRate,
+          otRate
+        });
+      }
+
+      closeModal('staffModal');
+      persistStaff();
+      renderAll();
+    }
+
+    function deleteStaffMember(staffId) {
+      if (!state.isAdmin) return;
+      showConfirmModal('確定要移除這位夥伴嗎？（既有打卡紀錄仍會保留）', () => {
+        state.staff = state.staff.filter(s => s.id !== staffId);
+        persistStaff();
+        renderAll();
+      }, '移除夥伴');
+    }
+
+    function openImportModal() {
+      if (!state.isAdmin) return;
+      document.getElementById('staffCsvFileInput').value = '';
+      document.getElementById('importRawText').value = '';
+      state.parsedImportList = [];
+      renderImportPreview();
+      openModal('importStaffModal');
+    }
+
+    function downloadStaffTemplateCSV() {
+      const csvContent = '\uFEFF姓名,本薪時薪,加班費時薪,職務\n林小美,250,240,外場 PT\n陳大明,210,210,內場 PT\n王志豪,230,220,正職／組長';
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '夥伴名單匯入範本.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function handleStaffCsvFile(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        document.getElementById('importRawText').value = e.target.result || '';
+        parseAndPreviewImport();
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    function parseAndPreviewImport() {
+      const raw = document.getElementById('importRawText').value || '';
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const list = [];
+
+      lines.forEach((line) => {
+        const cols = line.split(/[,\t]/).map(c => c.trim());
+        if (!cols[0] || ['姓名', 'name', '夥伴姓名'].includes(cols[0].toLowerCase())) return;
+
+        const name = cols[0];
+        const baseRate = Number(cols[1]);
+        if (Number.isNaN(baseRate)) return;
+
+        let otRate = baseRate;
+        let role = 'PT';
+
+        if (cols[2] !== undefined && cols[2] !== '') {
+          const maybeOt = Number(cols[2]);
+          if (!Number.isNaN(maybeOt)) {
+            otRate = maybeOt;
+            role = cols[3] || 'PT';
+          } else {
+            role = cols[2];
+            if (cols[3] && !Number.isNaN(Number(cols[3]))) {
+              otRate = Number(cols[3]);
+            }
+          }
+        }
+
+        list.push({ name, baseRate, otRate, role });
+      });
+
+      state.parsedImportList = list;
+      renderImportPreview();
+    }
+
+    function renderImportPreview() {
+      const tbody = document.getElementById('importPreviewBody');
+      const summary = document.getElementById('importPreviewSummary');
+      summary.textContent = `共 ${state.parsedImportList.length} 筆有效資料`;
+
+      if (!state.parsedImportList.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="py-3 text-center text-slate-400">尚未輸入或解析到有效夥伴資料</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = state.parsedImportList.map(item => `
+        <tr>
+          <td class="py-1.5 px-2 font-bold text-slate-800">${escapeHtml(item.name)}</td>
+          <td class="py-1.5 px-2 text-right">$${item.baseRate}</td>
+          <td class="py-1.5 px-2 text-right">$${item.otRate}</td>
+          <td class="py-1.5 px-2 text-slate-600">${escapeHtml(item.role)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function confirmImportStaff() {
+      if (!state.isAdmin) return;
+      parseAndPreviewImport();
+      if (!state.parsedImportList.length) {
+        showInfoModal('請先輸入有效的夥伴名單資料。', '無效資料');
+        return;
+      }
+
+      const mode = document.getElementById('importModeSelect').value;
+
+      if (mode === 'replace') {
+        state.staff = state.parsedImportList.map((item, idx) => ({
+          id: 's_imp_' + Date.now() + '_' + idx,
+          name: item.name,
+          role: item.role,
+          baseRate: item.baseRate,
+          otRate: item.otRate
+        }));
+      } else {
+        state.parsedImportList.forEach((item, idx) => {
+          const existingIdx = state.staff.findIndex(s => s.name === item.name);
+          if (existingIdx >= 0) {
+            state.staff[existingIdx] = {
+              ...state.staff[existingIdx],
+              baseRate: item.baseRate,
+              otRate: item.otRate,
+              role: item.role || state.staff[existingIdx].role
+            };
+          } else {
+            state.staff.push({
+              id: 's_imp_' + Date.now() + '_' + idx,
+              name: item.name,
+              role: item.role,
+              baseRate: item.baseRate,
+              otRate: item.otRate
+            });
+          }
+        });
+      }
+
+      closeModal('importStaffModal');
+      persistStaff();
+      renderAll();
+      showInfoModal('夥伴名單匯入完成！', '匯入成功');
+    }
+
+    // =========================================================================
+    // 畫面渲染與報表匯出
+    // =========================================================================
+    function switchViewTab(tab) {
+      state.activeTab = tab;
+      const summaryBtn = document.getElementById('tabSummaryBtn');
+      const logsBtn = document.getElementById('tabLogsBtn');
+      const summaryView = document.getElementById('summaryView');
+      const logsView = document.getElementById('logsView');
+
+      if (tab === 'summary') {
+        summaryBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white cursor-pointer transition';
+        logsBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition';
+        summaryView.classList.remove('hidden');
+        logsView.classList.add('hidden');
+      } else {
+        logsBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 text-white cursor-pointer transition';
+        summaryBtn.className = 'px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition';
+        logsView.classList.remove('hidden');
+        summaryView.classList.add('hidden');
+      }
+    }
+
+    function getFilteredLogs() {
+      const monthVal = document.getElementById('filterMonth').value;
+      const staffVal = document.getElementById('filterStaff').value;
+
+      return state.logs.filter(log => {
+        const matchMonth = !monthVal || (log.date && log.date.startsWith(monthVal));
+        const matchStaff = staffVal === 'ALL' || log.staffId === staffVal;
+        return matchMonth && matchStaff;
+      });
+    }
+
+    function renderAll() {
+      renderStaffDropdowns();
+      renderStaffList();
+
+      const filteredLogs = getFilteredLogs();
+      const staffMap = new Map(state.staff.map(s => [s.id, s]));
+
+      let totalHours = 0;
+      let totalOvertimePay = 0;
+      let totalMainSalary = 0;
+      let totalSupportPay = 0;
+      let totalSupportHours = 0;
+
+      const perStaffSummary = new Map();
+      state.staff.forEach(s => {
+        perStaffSummary.set(s.id, {
+          staff: s,
+          hours: 0,
+          overtimePay: 0,
+          mainTotalPay: 0,
+          supportPay: 0
+        });
+      });
+
+      const enrichedLogs = filteredLogs.map(log => {
+        const member = staffMap.get(log.staffId) || {
+          id: log.staffId,
+          name: '已移除夥伴',
+          role: '',
+          baseRate: 0,
+          otRate: 0
+        };
+        const calc = calculateEntryAmounts(log, member);
+
+        totalHours += calc.hours;
+        totalOvertimePay += calc.overtimePay;
+        totalMainSalary += calc.mainTotalPay;
+        totalSupportPay += calc.supportPay;
+        if (log.supportEnabled) {
+          totalSupportHours += calc.hours;
+        }
+
+        if (!perStaffSummary.has(member.id)) {
+          perStaffSummary.set(member.id, {
+            staff: member,
+            hours: 0,
+            overtimePay: 0,
+            mainTotalPay: 0,
+            supportPay: 0
+          });
+        }
+
+        const bucket = perStaffSummary.get(member.id);
+        bucket.hours += calc.hours;
+        bucket.overtimePay += calc.overtimePay;
+        bucket.mainTotalPay += calc.mainTotalPay;
+        bucket.supportPay += calc.supportPay;
+
+        return { ...log, member, calc };
+      });
+
+      document.getElementById('statTotalHours').innerHTML = `${totalHours.toFixed(2)} <span class="text-sm font-normal text-slate-500">hr</span>`;
+      document.getElementById('statRecordCount').textContent = `共 ${enrichedLogs.length} 筆出勤紀錄`;
+      document.getElementById('statOvertimePay').textContent = `$${Math.round(totalOvertimePay).toLocaleString()}`;
+      document.getElementById('statMainSalary').textContent = `$${Math.round(totalMainSalary).toLocaleString()}`;
+      document.getElementById('statSupportPay').textContent = `$${Math.round(totalSupportPay).toLocaleString()}`;
+      document.getElementById('statSupportHours').textContent = `支援時數 ${totalSupportHours.toFixed(2)} hr（避免重複計薪）`;
+
+      renderSummaryTable(Array.from(perStaffSummary.values()));
+      renderLogsTable(enrichedLogs);
+      renderSupportTable(enrichedLogs.filter(item => item.supportEnabled));
+    }
+
+    function renderStaffDropdowns() {
+      const punchSelect = document.getElementById('punchStaffSelect');
+      const filterSelect = document.getElementById('filterStaff');
+
+      const prevPunchVal = punchSelect.value;
+      const prevFilterVal = filterSelect.value;
+
+      punchSelect.innerHTML = state.staff.length
+        ? state.staff.map(s => `<option value="${s.id}">${escapeHtml(s.name)}（${escapeHtml(s.role || 'PT')}）</option>`).join('')
+        : `<option value="">尚無夥伴，請先新增</option>`;
+
+      if (prevPunchVal && state.staff.some(s => s.id === prevPunchVal)) {
+        punchSelect.value = prevPunchVal;
+      }
+
+      filterSelect.innerHTML = `<option value="ALL">全部夥伴</option>` +
+        state.staff.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+
+      if (prevFilterVal && (prevFilterVal === 'ALL' || state.staff.some(s => s.id === prevFilterVal))) {
+        filterSelect.value = prevFilterVal;
+      }
+    }
+
+    function renderStaffList() {
+      const container = document.getElementById('staffListContainer');
+      if (!state.staff.length) {
+        container.innerHTML = `<div class="text-center py-6 text-xs text-slate-400">目前尚未建立夥伴名單</div>`;
+        return;
+      }
+
+      container.innerHTML = state.staff.map(s => {
+        const rateText = state.isAdmin
+          ? `<span class="text-xs font-semibold text-slate-700 tabular-nums">本薪 $${s.baseRate}/hr · 加班 $${s.otRate}/hr</span>`
+          : `<span class="text-xs text-slate-400">時薪已隱藏（管理員可見）</span>`;
+
+        const adminBtns = state.isAdmin
+          ? `<div class="flex items-center gap-1.5">
+               <button onclick="openStaffModal('${s.id}')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-700 cursor-pointer">編輯</button>
+               <button onclick="deleteStaffMember('${s.id}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-xs font-medium text-rose-600 cursor-pointer">刪除</button>
+             </div>`
+          : '';
+
+        return `
+          <div class="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-bold text-sm text-slate-900 truncate">${escapeHtml(s.name)}</span>
+                <span class="text-[11px] px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">${escapeHtml(s.role || 'PT')}</span>
+              </div>
+              <div class="mt-0.5">${rateText}</div>
+            </div>
+            ${adminBtns}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSummaryTable(rows) {
+      const tbody = document.getElementById('summaryTableBody');
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400 text-sm">尚無薪資統計資料</td></tr>`;
+        return;
+      }
+
+      const maskCls = state.isAdmin ? '' : 'masked-value';
+
+      tbody.innerHTML = rows.map(({ staff, hours, overtimePay, mainTotalPay, supportPay }) => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-3 px-3 font-bold text-slate-900">
+            ${escapeHtml(staff.name)}
+            <span class="block text-[11px] font-normal text-slate-400">${escapeHtml(staff.role || '')}</span>
+          </td>
+          <td class="py-3 px-3 text-right text-slate-700 ${maskCls}">$${staff.baseRate}</td>
+          <td class="py-3 px-3 text-right text-slate-700 ${maskCls}">$${staff.otRate}</td>
+          <td class="py-3 px-3 text-right font-bold text-slate-900">${hours.toFixed(2)} hr</td>
+          <td class="py-3 px-3 text-right font-semibold text-indigo-600 ${maskCls}">$${Math.round(overtimePay).toLocaleString()}</td>
+          <td class="py-3 px-3 text-right font-black text-emerald-700 ${maskCls}">$${Math.round(mainTotalPay).toLocaleString()}</td>
+          <td class="py-3 px-3 text-right font-bold text-amber-700 bg-amber-50/40 ${maskCls}">$${Math.round(supportPay).toLocaleString()}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderLogsTable(enrichedLogs) {
+      const tbody = document.getElementById('logsTableBody');
+      if (!enrichedLogs.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400 text-sm">此篩選條件下尚無打卡紀錄</td></tr>`;
+        return;
+      }
+
+      const maskCls = state.isAdmin ? '' : 'masked-value';
+      const typeLabelMap = {
+        normal: `<span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[11px] font-medium">一般</span>`,
+        rest_day: `<span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[11px] font-bold">月休加班</span>`,
+        holiday: `<span class="px-2 py-0.5 rounded bg-rose-50 text-rose-700 text-[11px] font-bold">國定假日</span>`
+      };
+
+      tbody.innerHTML = enrichedLogs.map(item => `
+        <tr class="hover:bg-slate-50/80 transition">
+          <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-700">${escapeHtml(item.date)}</td>
+          <td class="py-2.5 px-2.5 font-bold text-slate-900 whitespace-nowrap">${escapeHtml(item.member.name)}</td>
+          <td class="py-2.5 px-2.5 whitespace-nowrap text-slate-600">
+            ${escapeHtml(item.start)}-${escapeHtml(item.end)}
+            <span class="text-[11px] text-slate-400">(-${item.breakHours}h)</span>
+          </td>
+          <td class="py-2.5 px-2.5 whitespace-nowrap">${typeLabelMap[item.dayType] || typeLabelMap.normal}</td>
+          <td class="py-2.5 px-2.5 text-right font-bold text-slate-900">${item.calc.hours.toFixed(2)}h</td>
+          <td class="py-2.5 px-2.5 text-right text-indigo-600 ${maskCls}">$${item.calc.overtimePay.toLocaleString()}</td>
+          <td class="py-2.5 px-2.5 text-right font-bold text-emerald-700 ${maskCls}">$${item.calc.mainTotalPay.toLocaleString()}</td>
+          <td class="py-2.5 px-2.5 text-right font-bold text-amber-700 bg-amber-50/40 ${maskCls}">
+            ${item.supportEnabled ? `$${item.calc.supportPay.toLocaleString()} <span class="text-[10px] font-normal">(${escapeHtml(item.supportBranch)})</span>` : '-'}
+          </td>
+          <td class="py-2.5 px-2.5 text-center">
+            <button onclick="deleteLog('${item.id}')" class="text-rose-500 hover:text-rose-700 text-xs font-bold cursor-pointer">刪除</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderSupportTable(supportLogs) {
+      const tbody = document.getElementById('supportTableBody');
+      if (!supportLogs.length) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-slate-400 text-sm">目前此期間無外店支援補助紀錄</td></tr>`;
+        return;
+      }
+
+      const maskCls = state.isAdmin ? '' : 'masked-value';
+
+      tbody.innerHTML = supportLogs.map(item => `
+        <tr class="hover:bg-amber-50/40 transition">
+          <td class="py-2.5 px-3 whitespace-nowrap text-slate-700">${escapeHtml(item.date)}</td>
+          <td class="py-2.5 px-3 font-bold text-slate-900 whitespace-nowrap">${escapeHtml(item.member.name)}</td>
+          <td class="py-2.5 px-3 text-slate-700">${escapeHtml(item.supportBranch || '其他分店')}</td>
+          <td class="py-2.5 px-3 text-right text-slate-700 ${maskCls}">$${item.member.baseRate}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-slate-900">${item.calc.hours.toFixed(2)} hr</td>
+          <td class="py-2.5 px-3 text-right text-amber-800 font-semibold">${Number(item.supportRate ?? 0.2)}x</td>
+          <td class="py-2.5 px-3 text-right font-black text-amber-700 ${maskCls}">$${item.calc.supportPay.toLocaleString()}</td>
+        </tr>
+      `).join('');
+    }
+
+    // =========================================================================
+    // CSV 報表匯出
+    // =========================================================================
+    function exportMainSalaryCSV() {
+      if (!state.isAdmin) return;
+      const monthVal = document.getElementById('filterMonth').value || '全部月份';
+      const filteredLogs = getFilteredLogs();
+      const staffMap = new Map(state.staff.map(s => [s.id, s]));
+
+      const summaryMap = new Map();
+      state.staff.forEach(s => {
+        summaryMap.set(s.id, {
+          name: s.name,
+          role: s.role || '',
+          baseRate: s.baseRate,
+          otRate: s.otRate,
+          hours: 0,
+          overtimePay: 0,
+          mainTotalPay: 0
+        });
+      });
+
+      filteredLogs.forEach(log => {
+        const m = staffMap.get(log.staffId);
+        if (!m) return;
+        const calc = calculateEntryAmounts(log, m);
+        const row = summaryMap.get(m.id);
+        row.hours += calc.hours;
+        row.overtimePay += calc.overtimePay;
+        row.mainTotalPay += calc.mainTotalPay;
+      });
+
+      const header = ['月份區間', '夥伴姓名', '職務', '本薪時薪', '加班費時薪', '總工時', '加班費', '主系統應發總薪資(不含外店支援)'];
+      const lines = [header.join(',')];
+
+      summaryMap.forEach(r => {
+        lines.push([
+          monthVal,
+          `"${r.name}"`,
+          `"${r.role}"`,
+          r.baseRate,
+          r.otRate,
+          r.hours.toFixed(2),
+          Math.round(r.overtimePay),
+          Math.round(r.mainTotalPay)
+        ].join(','));
+      });
+
+      downloadCsvFile(lines.join('\n'), `主系統薪資報表_${monthVal}.csv`);
+    }
+
+    function exportSupportCSV() {
+      if (!state.isAdmin) return;
+      const monthVal = document.getElementById('filterMonth').value || '全部月份';
+      const filteredLogs = getFilteredLogs().filter(l => l.supportEnabled);
+      const staffMap = new Map(state.staff.map(s => [s.id, s]));
+
+      const header = ['日期', '支援夥伴', '支援分店', '本薪時薪', '支援時數', '補助倍率', '外店支援補助金額(獨立申報)'];
+      const lines = [header.join(',')];
+
+      filteredLogs.forEach(log => {
+        const m = staffMap.get(log.staffId) || { name: '已移除夥伴', baseRate: 0, otRate: 0 };
+        const calc = calculateEntryAmounts(log, m);
+        lines.push([
+          log.date,
+          `"${m.name}"`,
+          `"${log.supportBranch || '其他分店'}"`,
+          m.baseRate,
+          calc.hours.toFixed(2),
+          Number(log.supportRate ?? 0.2),
+          calc.supportPay
+        ].join(','));
+      });
+
+      downloadCsvFile(lines.join('\n'), `外店支援補助獨立報表_${monthVal}.csv`);
+    }
+
+    function downloadCsvFile(csvText, filename) {
+      const blob = new Blob(['\uFEFF' + csvText], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // 輔助函式
+    // =========================================================================
+    function openModal(id) {
+      const el = document.getElementById(id);
+      el.classList.remove('hidden');
+      el.classList.add('flex');
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      el.classList.add('hidden');
+      el.classList.remove('flex');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>
