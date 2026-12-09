@@ -30,9 +30,14 @@
           薪
         </div>
         <div>
-          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">
-            餐飲業薪資與支援補助精算系統
-          </h1>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">
+              餐飲業薪資與支援補助精算系統
+            </h1>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+              v2026.12.09-2
+            </span>
+          </div>
           <div class="flex items-center gap-2 mt-0.5">
             <span id="syncDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
             <span id="syncStatusText" class="text-xs text-slate-300">本機同步模式（可設定 Firebase 即時多人同步）</span>
@@ -41,6 +46,11 @@
       </div>
 
       <div class="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+        <button type="button" id="changePwdBtn" onclick="openChangePwdModal()"
+          class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 transition">
+          🔑 更改管理員密碼
+        </button>
+
         <button type="button" onclick="openCloudModal()"
           class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition">
           ☁️ 雲端同步設定
@@ -266,7 +276,7 @@
           <table class="w-full text-left border-collapse text-xs sm:text-sm">
             <thead>
               <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/70">
-                <th class="py-2.5 px-3 font-semibold">夥伴</th>
+                <th class="py-2.5 px-3 font-semibold">夥伴（職務／組別）</th>
                 <th class="py-2.5 px-3 font-semibold">時薪設定</th>
                 <th class="py-2.5 px-3 font-semibold text-right">累積工時</th>
                 <th class="py-2.5 px-3 font-semibold text-right">本薪</th>
@@ -286,12 +296,14 @@
               <tr class="border-b border-slate-200 text-slate-500 bg-slate-50/70">
                 <th class="py-2.5 px-3 font-semibold">日期</th>
                 <th class="py-2.5 px-3 font-semibold">夥伴</th>
+                <th class="py-2.5 px-3 font-semibold">職務／組別</th>
                 <th class="py-2.5 px-3 font-semibold">時段／扣休</th>
                 <th class="py-2.5 px-3 font-semibold">性質</th>
                 <th class="py-2.5 px-3 font-semibold text-right">淨工時</th>
                 <th class="py-2.5 px-3 font-semibold text-right">當日加班費</th>
                 <th class="py-2.5 px-3 font-semibold text-right">當日應發</th>
                 <th class="py-2.5 px-3 font-semibold text-right text-amber-700">支援補助</th>
+                <th class="py-2.5 px-3 font-semibold">備註</th>
                 <th class="py-2.5 px-3 font-semibold text-center">操作</th>
               </tr>
             </thead>
@@ -327,7 +339,8 @@
               <tr class="border-b border-amber-200 text-amber-900/80 bg-amber-100/50">
                 <th class="py-2 px-3 font-semibold">日期</th>
                 <th class="py-2 px-3 font-semibold">夥伴</th>
-                <th class="py-2 px-3 font-semibold">備註</th>
+                <th class="py-2 px-3 font-semibold">職務／組別</th>
+                <th class="py-2 px-3 font-semibold">支援店別／備註</th>
                 <th class="py-2 px-3 font-semibold text-right">本薪時薪</th>
                 <th class="py-2 px-3 font-semibold text-right">支援時數</th>
                 <th class="py-2 px-3 font-semibold text-right">倍率</th>
@@ -357,6 +370,40 @@
             class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">取消</button>
           <button type="submit"
             class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950">確認解鎖</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 彈窗 1-2：更改管理員解鎖密碼 -->
+  <div id="changePwdModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">🔑 更改管理員解鎖密碼</h3>
+        <button type="button" onclick="closeModal('changePwdModal')" class="text-slate-400 hover:text-slate-700 text-lg">✕</button>
+      </div>
+      <p class="text-xs text-slate-500">修改後將立即生效，並同步儲存至雲端資料庫（預設密碼為 8888）。</p>
+      <form onsubmit="submitChangePassword(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">目前密碼 *</label>
+          <input id="oldAdminPwdInput" type="password" required placeholder="請輸入目前密碼"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">新密碼（至少 4 碼）*</label>
+          <input id="newAdminPwdInput" type="password" required minlength="4" placeholder="請輸入新密碼"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">再次確認新密碼 *</label>
+          <input id="confirmAdminPwdInput" type="password" required minlength="4" placeholder="請再次輸入新密碼"
+            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-1">
+          <button type="button" onclick="closeModal('changePwdModal')"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700">取消</button>
+          <button type="submit"
+            class="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950">儲存新密碼</button>
         </div>
       </form>
     </div>
@@ -499,6 +546,7 @@
     let firestoreDb = null;
     let unsubscribeStaff = null;
     let unsubscribeLogs = null;
+    let unsubscribeSettings = null;
 
     function safeParseJson(raw, fallback) {
       if (!raw) return fallback;
@@ -514,6 +562,15 @@
         return localStorage.getItem(STORAGE_KEYS.ADMIN_PWD) || '8888';
       } catch (e) {
         return '8888';
+      }
+    }
+
+    function setAdminPassword(newPwd) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ADMIN_PWD, newPwd);
+      } catch (e) {}
+      if (firestoreDb) {
+        firestoreDb.collection('resto_salary_system').doc('settings').set({ adminPwd: newPwd }, { merge: true }).catch(() => {});
       }
     }
 
@@ -564,6 +621,7 @@
 
       if (unsubscribeStaff) unsubscribeStaff();
       if (unsubscribeLogs) unsubscribeLogs();
+      if (unsubscribeSettings) unsubscribeSettings();
 
       unsubscribeStaff = firestoreDb.collection('resto_salary_system').doc('staff').onSnapshot((doc) => {
         if (doc.exists && Array.isArray(doc.data().list)) {
@@ -593,6 +651,14 @@
       }, (err) => {
         console.error('Logs sync error:', err);
       });
+
+      unsubscribeSettings = firestoreDb.collection('resto_salary_system').doc('settings').onSnapshot((doc) => {
+        if (doc.exists && doc.data().adminPwd) {
+          try {
+            localStorage.setItem(STORAGE_KEYS.ADMIN_PWD, String(doc.data().adminPwd));
+          } catch (e) {}
+        }
+      }, () => {});
     }
 
     function tryInitFirebase() {
@@ -670,8 +736,39 @@
         closeModal('adminLoginModal');
         renderAll();
       } else {
-        alert('管理員密碼錯誤，預設密碼為 8888');
+        alert('管理員密碼錯誤');
       }
+    }
+
+    function openChangePwdModal() {
+      document.getElementById('oldAdminPwdInput').value = '';
+      document.getElementById('newAdminPwdInput').value = '';
+      document.getElementById('confirmAdminPwdInput').value = '';
+      openModal('changePwdModal');
+    }
+
+    function submitChangePassword(e) {
+      e.preventDefault();
+      const oldPwd = document.getElementById('oldAdminPwdInput').value.trim();
+      const newPwd = document.getElementById('newAdminPwdInput').value.trim();
+      const confirmPwd = document.getElementById('confirmAdminPwdInput').value.trim();
+
+      if (oldPwd !== getAdminPassword()) {
+        alert('目前密碼不正確');
+        return;
+      }
+      if (newPwd.length < 4) {
+        alert('新密碼長度至少需要 4 碼');
+        return;
+      }
+      if (newPwd !== confirmPwd) {
+        alert('兩次輸入的新密碼不一致');
+        return;
+      }
+
+      setAdminPassword(newPwd);
+      closeModal('changePwdModal');
+      alert('管理員解鎖密碼已更新成功！');
     }
 
     function openModal(id) {
@@ -903,6 +1000,11 @@
           ? { ...s, name, role, payType, baseRate, otRate, monthlySalary: 0, monthlyOtRate: 0 }
           : s
         );
+        state.logs = state.logs.map(l => l.staffId === editId
+          ? { ...l, staffName: name, staffRole: role }
+          : l
+        );
+        persistLogs();
       } else {
         state.staff.push({
           id: 's_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -1057,6 +1159,19 @@
       return '一般工作日';
     }
 
+    function resolveMember(log) {
+      return state.staff.find(s => s.id === log.staffId)
+        || state.staff.find(s => s.name === log.staffName)
+        || {
+          id: log.staffId,
+          name: log.staffName || '已移除夥伴',
+          role: log.staffRole || '',
+          payType: 'hourly',
+          baseRate: 0,
+          otRate: 0
+        };
+    }
+
     function getMemberRole(log, member) {
       return (member && member.role) || log.staffRole || '';
     }
@@ -1147,15 +1262,7 @@
       }
 
       for (const log of filteredLogs) {
-        const member = state.staff.find(s => s.id === log.staffId) || {
-          id: log.staffId,
-          name: log.staffName || '已移除夥伴',
-          role: log.staffRole || 'PT',
-          payType: 'hourly',
-          baseRate: 0,
-          otRate: 0
-        };
-
+        const member = resolveMember(log);
         const calc = calcLogPay(log, member);
         totalHours += calc.hours;
         totalOtPay += calc.overtimePay;
@@ -1224,22 +1331,18 @@
 
       const logsBody = document.getElementById('logsTableBody');
       if (!filteredLogs.length) {
-        logsBody.innerHTML = `<tr><td colspan="9" class="py-8 text-center text-slate-400">此篩選條件下尚無打卡紀錄</td></tr>`;
+        logsBody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-400">此篩選條件下尚無打卡紀錄</td></tr>`;
       } else {
         logsBody.innerHTML = filteredLogs.map(log => {
-          const member = state.staff.find(s => s.id === log.staffId) || {
-            name: log.staffName || '已移除夥伴',
-            role: log.staffRole || '',
-            payType: 'hourly',
-            baseRate: 0,
-            otRate: 0
-          };
+          const member = resolveMember(log);
+          const roleText = getMemberRole(log, member);
           const calc = calcLogPay(log, member);
 
           return `
             <tr class="hover:bg-slate-50/80">
               <td class="py-2.5 px-3 whitespace-nowrap tabular-nums">${escapeHtml(log.date || '')}</td>
               <td class="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(member.name)}</td>
+              <td class="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600">${escapeHtml(roleText || '-')}</td>
               <td class="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">
                 ${escapeHtml(log.startTime || '')}-${escapeHtml(log.endTime || '')}（休 ${Number(log.breakHours || 0)}h）
               </td>
@@ -1250,6 +1353,7 @@
               <td class="py-2.5 px-3 text-right tabular-nums font-bold text-amber-700">
                 ${log.isSupport ? (state.isAdmin ? formatMoney(calc.supportPay) : '外店支援') : '-'}
               </td>
+              <td class="py-2.5 px-3 text-xs text-slate-600 max-w-[160px] truncate" title="${escapeHtml(log.note || '')}">${escapeHtml(log.note || '-')}</td>
               <td class="py-2.5 px-3 text-center">
                 ${state.isAdmin
                   ? `<button type="button" onclick="deleteLog('${log.id}')" class="px-2 py-1 rounded text-xs bg-rose-50 hover:bg-rose-100 text-rose-600">刪除</button>`
@@ -1263,15 +1367,11 @@
       const supportLogs = filteredLogs.filter(l => l.isSupport);
       const supportBody = document.getElementById('supportTableBody');
       if (!supportLogs.length) {
-        supportBody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-amber-800/60">此篩選條件下尚無外店支援補助申報紀錄</td></tr>`;
+        supportBody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-amber-800/60">此篩選條件下尚無外店支援補助申報紀錄</td></tr>`;
       } else {
         supportBody.innerHTML = supportLogs.map(log => {
-          const member = state.staff.find(s => s.id === log.staffId) || {
-            name: log.staffName || '已移除夥伴',
-            role: log.staffRole || '',
-            payType: 'hourly',
-            baseRate: 0
-          };
+          const member = resolveMember(log);
+          const roleText = getMemberRole(log, member);
           const baseHourly = getEffectiveBaseHourlyRate(member);
           const calc = calcLogPay(log, member);
 
@@ -1279,6 +1379,7 @@
             <tr class="hover:bg-amber-100/40">
               <td class="py-2.5 px-3 tabular-nums whitespace-nowrap">${escapeHtml(log.date || '')}</td>
               <td class="py-2.5 px-3 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(member.name)}</td>
+              <td class="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">${escapeHtml(roleText || '-')}</td>
               <td class="py-2.5 px-3 text-xs text-slate-600">${escapeHtml(log.supportStore ? `支援 ${log.supportStore}${log.note ? '｜' + log.note : ''}` : (log.note || '外店支援'))}</td>
               <td class="py-2.5 px-3 text-right tabular-nums">${state.isAdmin ? formatMoney(baseHourly) : '🔒'}</td>
               <td class="py-2.5 px-3 text-right tabular-nums font-semibold">${calc.supportHours.toFixed(2)} hr</td>
@@ -1309,12 +1410,7 @@
       let totalPay = 0;
 
       const bodyRows = filteredLogs.map((log, idx) => {
-        const member = state.staff.find(s => s.id === log.staffId) || {
-          name: log.staffName || '已移除夥伴',
-          role: log.staffRole || '',
-          baseRate: 0,
-          otRate: 0
-        };
+        const member = resolveMember(log);
         const calc = calcLogPay(log, member);
         totalHours += calc.hours;
         totalOvertimePay += calc.overtimePay;
@@ -1414,11 +1510,7 @@
       let totalAmount = 0;
 
       const bodyRows = supportLogs.map((log, idx) => {
-        const member = state.staff.find(s => s.id === log.staffId) || {
-          name: log.staffName || '已移除夥伴',
-          role: log.staffRole || '',
-          baseRate: 0
-        };
+        const member = resolveMember(log);
         const baseHourly = getEffectiveBaseHourlyRate(member);
         const calc = calcLogPay(log, member);
         totalHours += calc.supportHours;
