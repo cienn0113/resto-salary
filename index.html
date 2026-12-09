@@ -825,6 +825,7 @@
         id: 'log_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
         staffId,
         staffName: member.name,
+        staffRole: member.role || '',
         date,
         dayType,
         startTime,
@@ -1056,6 +1057,10 @@
       return '一般工作日';
     }
 
+    function getMemberRole(log, member) {
+      return (member && member.role) || log.staffRole || '';
+    }
+
     function renderAll() {
       const adminBtn = document.getElementById('adminToggleBtn');
       const adminStaffActions = document.getElementById('adminStaffActions');
@@ -1145,7 +1150,7 @@
         const member = state.staff.find(s => s.id === log.staffId) || {
           id: log.staffId,
           name: log.staffName || '已移除夥伴',
-          role: 'PT',
+          role: log.staffRole || 'PT',
           payType: 'hourly',
           baseRate: 0,
           otRate: 0
@@ -1224,6 +1229,7 @@
         logsBody.innerHTML = filteredLogs.map(log => {
           const member = state.staff.find(s => s.id === log.staffId) || {
             name: log.staffName || '已移除夥伴',
+            role: log.staffRole || '',
             payType: 'hourly',
             baseRate: 0,
             otRate: 0
@@ -1262,6 +1268,7 @@
         supportBody.innerHTML = supportLogs.map(log => {
           const member = state.staff.find(s => s.id === log.staffId) || {
             name: log.staffName || '已移除夥伴',
+            role: log.staffRole || '',
             payType: 'hourly',
             baseRate: 0
           };
@@ -1283,6 +1290,7 @@
       }
     }
 
+    // 匯出快樂打工逐日出勤薪資明細（.xls，含職務／組別與備註）
     function exportHappyParttimeDailyXls() {
       if (!state.isAdmin) {
         alert('請先解鎖管理員模式再匯出薪資報表');
@@ -1303,7 +1311,7 @@
       const bodyRows = filteredLogs.map((log, idx) => {
         const member = state.staff.find(s => s.id === log.staffId) || {
           name: log.staffName || '已移除夥伴',
-          role: '',
+          role: log.staffRole || '',
           baseRate: 0,
           otRate: 0
         };
@@ -1312,12 +1320,14 @@
         totalOvertimePay += calc.overtimePay;
         totalPay += calc.mainPay;
 
+        const roleText = getMemberRole(log, member);
         const shiftText = `${log.startTime || ''}-${log.endTime || ''}（休 ${Number(log.breakHours || 0)}h）`;
 
         return `
           <tr>
             <td style="text-align:center;">${idx + 1}</td>
             <td>${safe(member.name)}</td>
+            <td>${safe(roleText)}</td>
             <td style="text-align:center;">${safe(log.date || '')}</td>
             <td style="text-align:center;">${safe(shiftText)}</td>
             <td style="text-align:center;">${safe(dayTypeLabel(log.dayType))}</td>
@@ -1350,11 +1360,12 @@
         </head>
         <body>
           <table>
-            <tr><td class="title" colspan="12">快樂打工逐日出勤薪資清單</td></tr>
-            <tr><td class="sub" colspan="12">期間：${safe(monthVal)} ｜ 匯出時間：${safe(new Date().toLocaleString('zh-TW'))}</td></tr>
+            <tr><td class="title" colspan="13">快樂打工逐日出勤薪資清單</td></tr>
+            <tr><td class="sub" colspan="13">期間：${safe(monthVal)} ｜ 匯出時間：${safe(new Date().toLocaleString('zh-TW'))}</td></tr>
             <tr>
               <th>NO.</th>
               <th>姓名</th>
+              <th>職務／組別</th>
               <th>日期</th>
               <th>時段／扣休</th>
               <th>性質</th>
@@ -1368,7 +1379,7 @@
             </tr>
             ${bodyRows}
             <tr class="total-row">
-              <td colspan="5" style="text-align:right;">合計</td>
+              <td colspan="6" style="text-align:right;">合計</td>
               <td style="text-align:right;">${totalHours.toFixed(2)}</td>
               <td></td>
               <td></td>
@@ -1385,6 +1396,7 @@
       downloadXls(html, `快樂打工逐日薪資清單_${monthVal}.xls`);
     }
 
+    // 匯出外店支援補助清單（.xls，含職務／組別與備註）
     function exportSupportXls() {
       if (!state.isAdmin) {
         alert('請先解鎖管理員模式再匯出支援補助報表');
@@ -1404,6 +1416,7 @@
       const bodyRows = supportLogs.map((log, idx) => {
         const member = state.staff.find(s => s.id === log.staffId) || {
           name: log.staffName || '已移除夥伴',
+          role: log.staffRole || '',
           baseRate: 0
         };
         const baseHourly = getEffectiveBaseHourlyRate(member);
@@ -1411,11 +1424,14 @@
         totalHours += calc.supportHours;
         totalAmount += calc.supportPay;
 
+        const roleText = getMemberRole(log, member);
+
         return `
           <tr>
             <td style="text-align:center;">${idx + 1}</td>
             <td>${safe(log.supportStore || '')}</td>
             <td>${safe(member.name)}</td>
+            <td>${safe(roleText)}</td>
             <td style="text-align:center;">${safe(log.date || '')}</td>
             <td style="text-align:right;">${calc.supportHours.toFixed(2)}</td>
             <td style="text-align:right;">${baseHourly}</td>
@@ -1445,12 +1461,13 @@
         </head>
         <body>
           <table>
-            <tr><td class="title" colspan="10">外店支援補助申報清單</td></tr>
-            <tr><td class="sub" colspan="10">期間：${safe(monthVal)} ｜ 匯出時間：${safe(new Date().toLocaleString('zh-TW'))}</td></tr>
+            <tr><td class="title" colspan="11">外店支援補助申報清單</td></tr>
+            <tr><td class="sub" colspan="11">期間：${safe(monthVal)} ｜ 匯出時間：${safe(new Date().toLocaleString('zh-TW'))}</td></tr>
             <tr>
               <th>NO.</th>
               <th>支援店別</th>
               <th>姓名</th>
+              <th>職務／組別</th>
               <th>日期</th>
               <th>支援時數</th>
               <th>本薪時薪</th>
@@ -1461,7 +1478,7 @@
             </tr>
             ${bodyRows}
             <tr class="total-row">
-              <td colspan="4" style="text-align:right;">合計</td>
+              <td colspan="5" style="text-align:right;">合計</td>
               <td style="text-align:right;">${totalHours.toFixed(2)}</td>
               <td></td>
               <td></td>
